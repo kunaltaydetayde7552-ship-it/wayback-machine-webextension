@@ -1,7 +1,11 @@
 // exclude-list.js
 
 // from 'utils.js'
-/*   global defaultAutoExcludeList, isNotExcludedUrl, cropPrefix */
+/*   global defaultAutoExcludeList, defaultProbeExcludeList, isNotExcludedUrl, cropPrefix */
+
+const isProbeExcludeList = new URLSearchParams(window.location.search).get('type') === 'probe'
+const excludeStorageKey = isProbeExcludeList ? 'probe_exclude_list' : 'auto_exclude_list'
+const defaultExcludeList = isProbeExcludeList ? defaultProbeExcludeList : defaultAutoExcludeList
 
 // Removes focus outline on mouse click, while keeping during keyboard use.
 function clearFocus() {
@@ -20,12 +24,12 @@ function fillTextArea(elist) {
 
 // Reads exclude list of URL patterns from storage then fills textarea.
 function loadExcludeList() {
-  chrome.storage.local.get(['auto_exclude_list'], (items) => {
-    if (('auto_exclude_list' in items) && items.auto_exclude_list) {
-      fillTextArea(items.auto_exclude_list)
+  chrome.storage.local.get([excludeStorageKey], (items) => {
+    if ((excludeStorageKey in items) && items[excludeStorageKey]) {
+      fillTextArea(items[excludeStorageKey])
     } else {
       // use a default list of excluded URLs
-      fillTextArea(defaultAutoExcludeList)
+      fillTextArea(defaultExcludeList)
     }
   })
 }
@@ -44,13 +48,13 @@ function saveExcludeListAndClose() {
   }
   // save the modified list
   const exlist = Array.from(urlSet)
-  chrome.storage.local.set({ 'auto_exclude_list': exlist }, () => {
+  chrome.storage.local.set({ [excludeStorageKey]: exlist }, () => {
     closeWindow()
   })
 }
 
 function resetExcludeList() {
-  fillTextArea(defaultAutoExcludeList)
+  fillTextArea(defaultExcludeList)
 }
 
 function clearExcludeList() {
@@ -59,6 +63,10 @@ function clearExcludeList() {
 
 // onload
 $(function() {
+  if (isProbeExcludeList) {
+    $('#main-title').text('Exclude URLs from Wayback checks')
+    $('#main-info').text('Enter URL patterns below to prevent automatic Wayback availability and count requests.')
+  }
   $('.btn').click(clearFocus)
   $('#clear-btn').click(clearExcludeList)
   $('#reset-btn').click(resetExcludeList)

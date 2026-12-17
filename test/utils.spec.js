@@ -2,6 +2,7 @@ const dom = require('./setup').jsdom
 const expect = require('chai').expect
 const assert = require('assert').strict
 const getUrlByParameter = require('../webextension/scripts/utils').getUrlByParameter
+const getWaybackCount = require('../webextension/scripts/utils').getWaybackCount
 const isArchiveUrl = require('../webextension/scripts/utils').isArchiveUrl
 const isValidUrl = require('../webextension/scripts/utils').isValidUrl
 const getCleanUrl = require('../webextension/scripts/utils').getCleanUrl
@@ -136,6 +137,38 @@ describe('isNotExcludedUrl', () => {
     it('should return ' + result + ' on ' + url, () => {
       expect(isNotExcludedUrl(url)).to.equal(result)
     })
+  })
+})
+
+describe('Wayback probe exclusion list', () => {
+  it('does not fetch a URL matching a configured probe exclusion', async () => {
+    const originalChrome = global.chrome
+    const originalFetch = global.fetch
+    let fetchCalled = false
+    let failure = null
+    global.chrome = {
+      storage: {
+        local: {
+          get: (keys, callback) => callback({ probe_exclude_list: ['link.mul-pay.jp/*'] })
+        }
+      }
+    }
+    global.fetch = () => {
+      fetchCalled = true
+      return Promise.resolve({ json: () => Promise.resolve({}) })
+    }
+
+    await getWaybackCount(
+      'https://link.mul-pay.jp/v1/plus/123/checkout/ey-payment-token',
+      () => {},
+      (error) => { failure = error }
+    )
+
+    expect(fetchCalled).to.equal(false)
+    expect(failure).to.be.an('error')
+    expect(failure.message).to.equal('URL excluded from Wayback probes')
+    global.chrome = originalChrome
+    global.fetch = originalFetch
   })
 })
 

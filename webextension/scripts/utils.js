@@ -15,6 +15,11 @@ const defaultAutoExcludeList = [
   '*.proton.me*'
 ]
 
+// URLs excluded from automatic Wayback availability and count probes.
+// This is intentionally separate from the Auto Save exclusion list so that
+// users can opt out of remote probing without changing save behaviour.
+const defaultProbeExcludeList = []
+
 // list of excluded URLs
 const excluded_urls = [
   '127.0.0.1',
@@ -323,33 +328,40 @@ function badgeCountText(count) {
  */
 function getWaybackCount(url, onSuccess, onFail) {
   if (isValidUrl(url) && isNotExcludedUrl(url)) {
-    const requestUrl = hostURL + '__wb/sparkline?collection=web&output=json&url=' + fixedEncodeURIComponent(url)
-    const timeoutPromise = new Promise((resolve, reject) => {
-      setTimeout(() => {
-        reject(new Error('timeout'))
-      }, 30000)
-      fetch(requestUrl, {
-        method: 'GET',
-        headers: hostHeaders
+    return getProbeExcludeList().then((patterns) => {
+      if (isUrlInList(url, patterns)) {
+        const error = new Error('URL excluded from Wayback probes')
+        if (onFail) { onFail(error) }
+        return
+      }
+      const requestUrl = hostURL + '__wb/sparkline?collection=web&output=json&url=' + fixedEncodeURIComponent(url)
+      const timeoutPromise = new Promise((resolve, reject) => {
+        setTimeout(() => {
+          reject(new Error('timeout'))
+        }, 30000)
+        fetch(requestUrl, {
+          method: 'GET',
+          headers: hostHeaders
+        })
+        .then(resolve, reject)
       })
-      .then(resolve, reject)
-    })
-    return timeoutPromise
-    .then(response => response.json())
-    .then(json => {
-      let total = 0
-      if (isObject(json.years)) {
-        total = Object.values(json.years).flat().reduce((a, b) => a + b, 0)
-      }
-      // set total to special value if URL is excluded from viewing
-      if (json?.error?.type === 'blocked') {
-        total = -1
-      }
-      onSuccess({ total: total, first_ts: json.first_ts, last_ts: json.last_ts })
-    })
-    .catch(error => {
-      console.log('getWaybackCount FAILED: ', error)
-      if (onFail) { onFail(error) }
+      return timeoutPromise
+      .then(response => response.json())
+      .then(json => {
+        let total = 0
+        if (isObject(json.years)) {
+          total = Object.values(json.years).flat().reduce((a, b) => a + b, 0)
+        }
+        // set total to special value if URL is excluded from viewing
+        if (json?.error?.type === 'blocked') {
+          total = -1
+        }
+        onSuccess({ total: total, first_ts: json.first_ts, last_ts: json.last_ts })
+      })
+      .catch(error => {
+        console.log('getWaybackCount FAILED: ', error)
+        if (onFail) { onFail(error) }
+      })
     })
   } else {
     console.log('getWaybackCount: not a valid URL')
@@ -361,24 +373,44 @@ function getWaybackCount(url, onSuccess, onFail) {
  * Checks Wayback Machine API for url snapshot
  */
 function wmAvailabilityCheck(url, onsuccess, onfail) {
-  const requestUrl = hostURL + 'wayback/available?url=' + fixedEncodeURIComponent(url)
-  fetch(requestUrl, {
-    method: 'GET',
-    headers: hostHeaders
-  })
-  .then(response => response.json())
-  .then((json) => {
-    let wayback_url = getWaybackUrlFromResponse(json)
-    let timestamp = getWaybackTimestampFromResponse(json)
-    if (wayback_url !== null) {
-      onsuccess(wayback_url, url, timestamp)
-    } else if (onfail) {
-      onfail()
+  return getProbeExcludeList().then((patterns) => {
+    if (isUrlInList(url, patterns)) {
+      if (onfail) { onfail(new Error('URL excluded from Wayback probes')) }
+      return
     }
+    const requestUrl = hostURL + 'wayback/available?url=' + fixedEncodeURIComponent(url)
+    return fetch(requestUrl, {
+      method: 'GET',
+      headers: hostHeaders
+    })
+    .then(response => response.json())
+    .then((json) => {
+      let wayback_url = getWaybackUrlFromResponse(json)
+      let timestamp = getWaybackTimestampFromResponse(json)
+      if (wayback_url !== null) {
+        onsuccess(wayback_url, url, timestamp)
+      } else if (onfail) {
+        onfail()
+      }
+    })
+    .catch((err) => {
+      // catch the error in case of api failure
+      console.log('wmAvailabilityCheck ERROR: ', err)
+      if (onfail) { onfail(err) }
+    })
   })
-  .catch((err) => {
-    // catch the error in case of api failure
-    console.log('wmAvailabilityCheck ERROR: ', err)
+}
+
+// Reads the optional user-configured list for automatic Wayback probes.
+function getProbeExcludeList() {
+  return new Promise((resolve) => {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local?.get) {
+      resolve(defaultProbeExcludeList)
+      return
+    }
+    chrome.storage.local.get(['probe_exclude_list'], (items) => {
+      resolve(items?.probe_exclude_list || defaultProbeExcludeList)
+    })
   })
 }
 
@@ -768,6 +800,14 @@ function initAutoExcludeList() {
   })
 }
 
+function initProbeExcludeList() {
+  chrome.storage.local.get(['probe_exclude_list'], (items) => {
+    if (('probe_exclude_list' in items) === false) {
+      chrome.storage.local.set({ 'probe_exclude_list': defaultProbeExcludeList })
+    }
+  })
+}
+
 function setupContextMenus(enabled) {
   chrome.contextMenus.removeAll(() => {
     if (enabled) {
@@ -891,6 +931,7 @@ if (typeof module !== 'undefined') {
     dateToTimestamp,
     viewableTimestamp,
     initAutoExcludeList,
+    initProbeExcludeList,
     initDefaultOptions,
     afterAcceptTerms,
     feedbackURL,

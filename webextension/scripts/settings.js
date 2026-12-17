@@ -14,6 +14,7 @@ $(function() {
   setupPanelSwitch()
   setupHelpDocs()
   $('#exclude-urls-btn').click(showExcludeList)
+  $('#exclude-probe-urls-btn').click(showProbeExcludeList)
   $('.back-btn').off('click').on('click', goBackToMain)
 })
 
@@ -197,7 +198,11 @@ function setupSettingsChange() {
 }
 
 function showExcludeList() {
-  openByWindowSetting(chrome.runtime.getURL('exclude-list.html'), 'windows')
+  openByWindowSetting(chrome.runtime.getURL('exclude-list.html?type=auto'), 'windows')
+}
+
+function showProbeExcludeList() {
+  openByWindowSetting(chrome.runtime.getURL('exclude-list.html?type=probe'), 'windows')
 }
 
 // Prepares the top tab bar for switching between setting panels.

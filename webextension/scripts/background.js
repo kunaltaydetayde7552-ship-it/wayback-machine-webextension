@@ -10,7 +10,7 @@ if (typeof importScripts === 'function') {
 // from 'utils.js'
 /*   global isNotExcludedUrl, getCleanUrl, isArchiveUrl, isValidUrl, notifyMsg, openByWindowSetting, sleep, wmAvailabilityCheck, hostURL */
 /*   global initDefaultOptions, badgeCountText, getWaybackCount, newshosts, dateToTimestamp, fixedEncodeURIComponent, checkLastError */
-/*   global hostHeaders, timestampToDate, isBadgeOnTop, isUrlInList, saveTabData, clearTabData, readTabData, initAutoExcludeList */
+/*   global hostHeaders, timestampToDate, isBadgeOnTop, isUrlInList, saveTabData, clearTabData, readTabData, initAutoExcludeList, initProbeExcludeList */
 /*   global isDevVersion, checkAuthentication, setupContextMenus, cropPrefix, alertMsg */
 
 let globalAPICache = new Map()
@@ -416,6 +416,7 @@ chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason === 'install') {
     initDefaultOptions()
     initAutoExcludeList()
+    initProbeExcludeList()
   }
 })
 
