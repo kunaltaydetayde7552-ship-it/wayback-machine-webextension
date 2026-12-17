@@ -21,6 +21,27 @@ const API_RETRY = 1000
 const SPN_RETRY = 6000
 let tabIdPromise
 
+// Return the server-provided retry delay for rate-limited Save Page Now calls.
+// Retry-After is optional and may be an integer number of seconds; callers
+// should use the neutral fallback when it is absent or malformed.
+function retryAfterSeconds(response) {
+  const value = parseInt(response?.headers?.get('Retry-After'), 10)
+  return Number.isFinite(value) && value > 0 ? value : null
+}
+
+function rateLimitMessage(response) {
+  const retryAfter = retryAfterSeconds(response)
+  return retryAfter
+    ? `Save Page Now is temporarily rate limited. Please try again in ${retryAfter} seconds.`
+    : 'Save Page Now is temporarily rate limited. Please try again later.'
+}
+
+function rateLimitError(response) {
+  const error = new Error(rateLimitMessage(response))
+  error.isRateLimit = true
+  return error
+}
+
 // not required because in manifest v3, we use different subdomain of hostURLs for different browsers
 // updates User-Agent header in Chrome & Firefox, but not in Safari
 // function rewriteUserAgentHeader(e) {
@@ -83,7 +104,12 @@ function savePageNow(atab, pageUrl, silent = false, options = {}, loggedInFlag =
 
   // call api
   timeoutPromise
-    .then(response => (loggedInFlag ? response.json() : response.text()))
+    .then(response => {
+      if (response.status === 429) {
+        throw rateLimitError(response)
+      }
+      return loggedInFlag ? response.json() : response.text()
+    })
     .then(async (data) => {
       // get response info
       const errMsg = (loggedInFlag && data?.message) || 'Please Try Again'
@@ -126,7 +152,9 @@ function savePageNow(atab, pageUrl, silent = false, options = {}, loggedInFlag =
     .catch((err) => {
       // http error
       console.log(err)
-      chrome.runtime.sendMessage({ message: 'save_error', error: 'Save Error', url: pageUrl, atab }, checkLastError)
+      const error = err?.isRateLimit ? err.message : 'Save Error'
+      chrome.runtime.sendMessage({ message: 'save_error', error, url: pageUrl, atab }, checkLastError)
+      if (!silent && err?.isRateLimit) { notifyMsg('Error: ' + error) }
     })
 }
 
@@ -168,8 +196,11 @@ function savePageStatus(atab, pageUrl, silent = false, jobId) {
   timeoutPromise
     .then((response) => {
       // reassign retryAfter from header value
-      const retryValue = parseInt(response.headers.get('Retry-After'), 10)
-      if (!Number.isNaN(retryValue)) { retryAfter = retryValue * 1000 }
+      const retryValue = retryAfterSeconds(response)
+      if (retryValue) { retryAfter = retryValue * 1000 }
+      if (response.status === 429) {
+        throw rateLimitError(response)
+      }
       return response.json()
     })
     .then(async (json) => {
@@ -247,16 +278,17 @@ async function statusFailed(atab, pageUrl, silent, data, err) {
       data: err
     }, checkLastError)
   }
-  if (data?.message) {
+  const errorMessage = data?.message || (err?.isRateLimit ? err.message : null)
+  if (errorMessage) {
     chrome.runtime.sendMessage({
       message: 'save_error',
-      error: data.message,
+      error: errorMessage,
       url: pageUrl,
       atab
     }, checkLastError)
     // notify
     if (!silent) {
-      notifyMsg('Error: ' + data.message, (notificationId) => {
+      notifyMsg('Error: ' + errorMessage, (notificationId) => {
         chrome?.notifications?.onClicked.addListener((newNotificationId) => {
           if (notificationId === newNotificationId) {
             openByWindowSetting('https://archive.org/account/login')
@@ -1239,6 +1271,9 @@ chrome.contextMenus.onClicked.addListener((click) => {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    tabIdPromise
+    tabIdPromise,
+    retryAfterSeconds,
+    rateLimitMessage,
+    rateLimitError
   }
 }
